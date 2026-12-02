@@ -48,6 +48,20 @@ const fileLink = (id) => `/reports/${id}/file`;
 const toRecord = (row) => ({ id: row.id, path: row.path, created_at: row.created_at, file: fileLink(row.id) });
 const getReport = (id) => db.prepare('SELECT id, path, created_at FROM reports WHERE id = ?').get(id);
 
+/** Most recent report generated today (UTC), or undefined. */
+const getTodaysReport = () =>
+  db
+    .prepare("SELECT id, path, created_at FROM reports WHERE date(created_at) = date('now') AND path != '' ORDER BY id DESC LIMIT 1")
+    .get();
+
+// Runs jobs strictly one after another (a tiny in-process queue).
+let queue = Promise.resolve();
+function serialize(job) {
+  const run = queue.then(job);
+  queue = run.catch(() => {}); // a failed job must not block the ones behind it
+  return run;
+}
+
 // ---------- the pipeline: query -> render -> store ----------
 
 async function generateReport() {
@@ -83,9 +97,20 @@ async function handle(req, res) {
   }
 
   if (method === 'POST' && pathname === '/reports') {
-    await readJson(req); // body is optional; validates JSON if present
-    const row = await generateReport();
-    return sendJson(res, 201, { id: row.id, file: fileLink(row.id) });
+    const body = await readJson(req); // body is optional; validates JSON if present
+    const force = body.force === true;
+
+    // Idempotency: one report per (UTC) day unless { "force": true }.
+    // Requests are queued one at a time, so a second POST that arrives while the first
+    // is still rendering waits, then sees the finished report and reuses it.
+    const { row, created } = await serialize(async () => {
+      if (!force) {
+        const existing = getTodaysReport();
+        if (existing) return { row: existing, created: false };
+      }
+      return { row: await generateReport(), created: true };
+    });
+    return sendJson(res, created ? 201 : 200, { id: row.id, file: fileLink(row.id) });
   }
 
   const m = pathname.match(/^\/reports\/(\d+)(\/file)?$/);
