@@ -1,0 +1,8 @@
+node_modules/
+reports/
+report.db
+report.db-journal
+report.db-wal
+report.db-shm
+*.log
+.DS_Store
