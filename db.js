@@ -16,6 +16,12 @@ function openDb() {
       amount     REAL    NOT NULL,
       created_at TEXT    NOT NULL  -- ISO date, YYYY-MM-DD (UTC)
     );
+
+    CREATE TABLE IF NOT EXISTS reports (
+      id         INTEGER PRIMARY KEY,
+      path       TEXT NOT NULL,   -- relative path of the PDF on disk, e.g. reports/3.pdf
+      created_at TEXT NOT NULL    -- ISO timestamp (UTC)
+    );
   `);
   return db;
 }
